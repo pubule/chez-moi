@@ -47,6 +47,8 @@ Access, deploy a comando da Actions.
 - Dal 2026-11-02 ogni sfida è un piatto completo costruito attorno alla tecnica (Fabio: «altrimenti non so dove e come usare quelle preparazioni»): niente sfide di sola tecnica o sola preparazione (gel, swoosh, fondo, tuile, brunoise, meringa…). Una sfida rinominata cambia chiave della foto: aggiungi il prompt `sfida:<titolo nuovo>` e rilancia Foto AI.
 - Icone della Home ancora verdi della prima palette: da rifare in rame se serve.
 
+- Sicurezza (audit 2026-12-14, skill `cloudflare/security-audit-skill`): `csrf()` di Hono su `/api/*`, così una pagina di un altro sito non può scrivere né consumare la quota AI con il cookie di Access (i test mandano `sec-fetch-site: same-origin` dall'helper `call`). Nei workflow azioni fissate a commit; nel deploy il token Cloudflare è solo nei due passi di wrangler.
+
 ## Checklist primo deploy
 
 - [x] D1: `npx wrangler@4 d1 create chez-moi-db`, id in `wrangler.jsonc`.

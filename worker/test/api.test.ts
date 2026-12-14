@@ -4,7 +4,12 @@ import { app } from '../src/index';
 import { creaRicetta, LIMITE_GIORNO, Rifiuto } from '../src/routes/chef';
 import { LIMITE_FOTO_AI } from '../src/routes/foto';
 
-const call = (path: string, init: RequestInit = {}, over: Record<string, unknown> = {}) => app.request(path, init, { ...env, ...over });
+// the app's own pages: the browser marks them same-origin, which csrf() needs
+const call = (path: string, init: RequestInit = {}, over: Record<string, unknown> = {}) => {
+  const headers = new Headers(init.headers);
+  if (!headers.has('sec-fetch-site')) headers.set('sec-fetch-site', 'same-origin');
+  return app.request(path, { ...init, headers }, { ...env, ...over });
+};
 const json = (method: string, body: unknown): RequestInit => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 const id = () => crypto.randomUUID();
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]);
@@ -192,5 +197,12 @@ describe('chef', () => {
   it('un rifiuto diventa un messaggio comprensibile', async () => {
     const client = { beta: { messages: { create: async () => ({ stop_reason: 'refusal', content: [] }) } } };
     await expect(creaRicetta(client, richiesta)).rejects.toBeInstanceOf(Rifiuto);
+  });
+});
+
+describe('richieste da altri siti', () => {
+  it('rifiuta un POST text/plain da un altro sito', async () => {
+    const res = await call(`/api/diario/${id()}`, { method: 'PUT', body: '{}', headers: { 'content-type': 'text/plain', 'sec-fetch-site': 'cross-site', origin: 'https://evil.example' } });
+    expect(res.status).toBe(403);
   });
 });
