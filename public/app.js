@@ -1,5 +1,5 @@
 import { SFIDE, ATTREZZI } from './sfide.js';
-import { settimana, sfidaDellaSettimana, youtubeId, ingredienti, oz, passaggi, minuti, perCategoria, sfideAnno, CATEGORIE, ETICHETTE, etichetteDi, macroDi } from './logic.js';
+import { settimana, sfidaDellaSettimana, youtubeId, ingredienti, oz, passaggi, minuti, perCategoria, sfideAnno, CATEGORIE, ETICHETTE, etichetteDi, macroDi, scala, aggiungiSpesa } from './logic.js';
 
 // ---------- dati (API del Worker, dietro Cloudflare Access) ----------
 
@@ -20,9 +20,21 @@ async function api(metodo, percorso, corpo) {
   return dati;
 }
 // elenchi già scaricati: cambiare scheda non aspetta la rete. Si svuota dopo ogni modifica e a ogni ritorno nell'app.
+// Ogni elenco ha anche una copia sul telefono: senza rete (Wi-Fi debole in cucina) si legge quella.
 const memoria = new Map();
+let senzaRete = null; // data della copia mostrata quando il server non risponde
 const tutti = s => {
-  if (!memoria.has(s)) memoria.set(s, api('GET', s).catch(e => { memoria.delete(s); throw e; }));
+  if (!memoria.has(s)) memoria.set(s, api('GET', s).then(v => {
+    senzaRete = null;
+    try { localStorage.setItem(`copia:${s}`, JSON.stringify({ quando: new Date().toISOString(), v })); } catch {}
+    return v;
+  }, e => {
+    const c = JSON.parse(localStorage.getItem(`copia:${s}`) || 'null');
+    memoria.delete(s);
+    if (!c) throw e;
+    senzaRete = c.quando;
+    return c.v;
+  }));
   return memoria.get(s);
 };
 const uno = async (s, id) => (await tutti(s)).find(x => x.id === id);
@@ -31,8 +43,8 @@ const salva = (s, v) => scrivi(s, 'PUT', v.id, v);
 const elimina = (s, id) => scrivi(s, 'DELETE', id);
 
 function leggiImpostazioni() {
-  try { return { attrezzi: ['roner', 'biberon'], salti: {}, ...JSON.parse(localStorage.getItem('chez-moi') || '{}') }; }
-  catch { return { attrezzi: ['roner', 'biberon'], salti: {} }; }
+  try { return { attrezzi: ['roner', 'biberon'], salti: {}, spesa: [], ...JSON.parse(localStorage.getItem('chez-moi') || '{}') }; }
+  catch { return { attrezzi: ['roner', 'biberon'], salti: {}, spesa: [] }; }
 }
 let imp = leggiImpostazioni();
 function salvaImpostazioni() {
@@ -55,6 +67,7 @@ const fotoUrl = (chiave, mini) => `/api/${chiave}${mini ? '?mini' : ''}`;
 const ICONE = {
   indietro: '<path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
   play: '<path d="M8 5v14l11-7z" fill="currentColor"/>',
+  carrello: '<path d="M2.5 4h3l2.2 10.5h10.6L20.5 7H7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="9.5" cy="19" r="1.6" fill="currentColor"/><circle cx="17" cy="19" r="1.6" fill="currentColor"/>',
   piu: '<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
   avviso: '<path d="M12 3.5 2.5 20h19z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 10v4.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.2" r="1.2" fill="currentColor"/>',
 };
@@ -105,10 +118,11 @@ async function fotoDaForm(form, vecchia) {
 let vista = 'sfida';
 let ricettaAperta = null;
 let filtro = ''; // categoria scelta nel ricettario, '' = tutte
-const etichetteScelte = new Set(); // fit, vegetariana: si sommano alla categoria
+const etichetteScelte = new Set(); // fit, vegetariana, da provare: si sommano alla categoria
 let cucina = null; // { id, passo } in modalità cucina; { sfida: true, passo } per la sfida della settimana
 // spunte della mise en place: valgono finché l'app resta aperta
 const spunte = new Set();
+const persone = new Map(); // id ricetta → persone scelte, finché l'app resta aperta
 
 document.querySelector('nav').addEventListener('click', e => {
   const b = e.target.closest('[data-vista]');
@@ -121,12 +135,13 @@ document.querySelector('nav').addEventListener('click', e => {
 let giro = 0;
 async function disegna() {
   const mio = ++giro;
-  document.querySelectorAll('nav [data-vista]').forEach(b => b.setAttribute('aria-current', b.dataset.vista === (vista === 'cucina' ? (cucina.sfida ? 'sfida' : 'ricette') : vista)));
+  document.querySelectorAll('nav [data-vista]').forEach(b => b.setAttribute('aria-current', b.dataset.vista === (vista === 'cucina' ? (cucina.sfida ? 'sfida' : 'ricette') : vista === 'spesa' ? 'ricette' : vista)));
   document.body.classList.toggle('in-cucina', vista === 'cucina');
   let html;
   try { html = await VISTE[vista](); }
   catch (err) { html = `<p class="errore" role="alert">Errore: ${esc(err.message)}</p><button class="secondario" data-az="riprova">Riprova</button>`; }
   if (mio !== giro) return; // nel frattempo è stata aperta un'altra schermata
+  if (senzaRete && vista !== 'spesa') html = `<p class="avviso-rete" role="status">Senza connessione: vedi i dati salvati il ${new Date(senzaRete).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}. Le modifiche non si salvano.</p>${html}`;
   $('#vista').innerHTML = html;
   $('#vista').removeAttribute('aria-busy');
   if ($('#cerca')) applicaFiltri();
@@ -213,11 +228,13 @@ const VISTE = {
   },
 
   async ricette() {
-    if (ricettaAperta) return dettaglioRicetta(await uno('ricette', ricettaAperta));
+    if (ricettaAperta) return dettaglioRicetta(await uno('ricette', ricettaAperta), await tutti('diario'));
     const gruppi = perCategoria(await tutti('ricette'));
     if (!gruppi.some(([c]) => c === filtro)) filtro = '';
     return `
-      <div class="titolo-riga"><h1>Ricette</h1><button class="tondo" data-az="ricetta-nuova" aria-label="Nuova ricetta">${icona('piu')}</button></div>
+      <div class="titolo-riga"><h1>Ricette</h1><span class="bottoni">
+        <button class="tondo secondo" data-az="spesa-apri" aria-label="Lista della spesa${imp.spesa.length ? `, ${imp.spesa.filter(x => !x.fatto).length} da comprare` : ''}">${icona('carrello')}</button>
+        <button class="tondo" data-az="ricetta-nuova" aria-label="Nuova ricetta">${icona('piu')}</button></span></div>
       ${gruppi.length ? `
         <input type="search" id="cerca" placeholder="Cerca ricetta o ingrediente…" aria-label="Cerca ricetta o ingrediente">
         <div class="filtri">${Object.entries(ETICHETTE).map(([k, nome]) => `<button class="chip" data-az="ricette-etichetta" data-id="${k}" aria-pressed="${etichetteScelte.has(k)}">${nome}</button>`).join('')}</div>
@@ -235,6 +252,21 @@ const VISTE = {
             </button>`;
           }).join('')}</div>
         </section>`).join('')}`;
+  },
+
+  async spesa() {
+    const l = imp.spesa;
+    return `
+      <button class="testuale indietro" data-az="spesa-chiudi">${icona('indietro')} Ricette</button>
+      <h1>Spesa</h1>
+      ${l.length ? `
+        <fieldset class="gruppo spesa"><legend>Da comprare</legend>
+          ${l.map((x, i) => `<label><input type="checkbox" data-spesa="${i}" ${x.fatto ? 'checked' : ''}><span>${x.dose ? `<b>${esc(x.dose)}</b> ` : ''}${esc(x.nome)}</span></label>`).join('')}
+        </fieldset>
+        <button class="secondario" data-az="spesa-pulisci" ${l.some(x => x.fatto) ? '' : 'disabled'}>Togli quelli comprati</button>
+        <button class="testuale pericolo elimina" data-az="spesa-svuota">Svuota la lista</button>`
+      : '<p class="nota">La lista è vuota. Apri una ricetta e tocca «Aggiungi alla spesa»: le dosi dello stesso ingrediente si sommano.</p>'}
+      <p class="nota">La lista resta su questo telefono e si legge anche senza rete.</p>`;
   },
 
   async cucina() {
@@ -313,10 +345,14 @@ function riquadroMacro(r) {
     </section>`;
 }
 
-function dettaglioRicetta(r) {
+function dettaglioRicetta(r, diario) {
   if (!r) { ricettaAperta = null; return VISTE.ricette(); }
   const yt = youtubeId(r.video);
-  const ing = ingredienti(r.ingredienti);
+  const n = persone.get(r.id) ?? r.porzioni;
+  const ing = ingredienti(r.ingredienti).map(x => ({ ...x, dose: r.porzioni ? scala(x.dose, n / r.porzioni) : x.dose }));
+  // storico dal diario: le voci col nome della ricetta, già dalla più recente
+  const volte = diario.filter(d => d.piatto.trim().toLowerCase() === r.titolo.trim().toLowerCase());
+  const daProvare = etichetteDi(r).includes('provare');
   const pas = passaggi(r.procedimento);
   const pronti = ing.filter((_, i) => spunte.has(`${r.id}:${i}`)).length;
   return `
@@ -325,14 +361,25 @@ function dettaglioRicetta(r) {
     ${r.foto_credito ? `<p class="credito">Foto: ${esc(r.foto_credito)}</p>` : ''}
     <h1>${esc(r.titolo)}</h1>
     <p class="meta">${[r.categoria, ...etichetteDi(r).map(e => ETICHETTE[e]), ing.length && `${ing.length} ingredienti`, pas.length && `${pas.length} passaggi`].filter(Boolean).map(esc).join(' · ')}</p>
+    ${volte.length ? `<button class="riquadro storico" data-az="diario-modifica" data-id="${volte[0].id}">
+      <b>Cucinata ${volte.length === 1 ? 'una volta' : `${volte.length} volte`}</b>
+      <span class="meta">l’ultima il ${new Date(volte[0].data + 'T12:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })} · <span class="stelle" aria-label="${volte[0].voto} su 5">${stelle(volte[0].voto)}</span>${volte[0].note ? ` · ${esc(volte[0].note)}` : ''}</span>
+    </button>` : ''}
     ${riquadroMacro(r)}
     ${r.note ? `<section class="riquadro da-sapere" aria-labelledby="da-sapere"><h2 id="da-sapere">${icona('avviso')} Da sapere</h2>${passaggi(r.note).map(p => `<p>${esc(p)}</p>`).join('')}</section>` : ''}
     ${yt ? `<div class="video"><iframe src="https://www.youtube-nocookie.com/embed/${yt}" title="Video" allowfullscreen loading="lazy"></iframe></div>` : ''}
     ${ing.length ? `
       <div class="titolo-riga"><h2>Mise en place</h2><span class="meta" id="pronti" role="status">${pronti} su ${ing.length} pronti</span></div>
+      ${r.porzioni ? `<div class="persone">
+        <button class="tondo" data-az="persone" data-id="-1" aria-label="Una persona in meno" ${n <= 1 ? 'disabled' : ''}>−</button>
+        <span role="status">Dosi per <b>${n}</b> ${n === 1 ? 'persona' : 'persone'}</span>
+        <button class="tondo" data-az="persone" data-id="1" aria-label="Una persona in più" ${n >= 50 ? 'disabled' : ''}>+</button>
+      </div>` : ''}
       <div class="mise">${ing.map((x, i) => `
         <button class="ingrediente" data-az="ingrediente" data-id="${r.id}:${i}" aria-pressed="${spunte.has(`${r.id}:${i}`)}">${x.dose ? `<b>${esc(r.categoria === 'Cocktail' && oz(x.dose) ? `${x.dose} · ${oz(x.dose)}` : x.dose)}</b>` : ''}<span>${esc(x.nome)}</span></button>`).join('')}
-      </div>` : ''}
+      </div>
+      <button class="secondario" data-az="spesa-aggiungi" data-id="${r.id}">${icona('carrello')} Aggiungi alla spesa</button>
+      <p class="nota" id="spesa-stato" role="status"></p>` : ''}
     ${pas.length ? `
       <button class="primario" data-az="cucina-apri" data-id="${r.id}">${icona('play')} Modalità cucina</button>
       <h2>Procedimento</h2>
@@ -341,6 +388,7 @@ function dettaglioRicetta(r) {
     <div class="azioni-riga">
       <button class="testuale" data-az="ricetta-modifica" data-id="${r.id}">Modifica</button>
       <button class="testuale" data-az="ricetta-foto-ai" data-id="${r.id}">${r.foto ? 'Nuova foto AI' : 'Genera foto AI'}</button>
+      <button class="testuale" data-az="ricetta-provare" data-id="${r.id}" aria-pressed="${daProvare}">${daProvare ? '✓ Da provare' : 'Segna da provare'}</button>
     </div>
     <p class="nota" id="foto-ai-stato" role="status"></p>
     <button class="testuale pericolo elimina" data-az="ricetta-elimina" data-id="${r.id}">Elimina ricetta</button>`;
@@ -441,7 +489,7 @@ function apriModulo(titolo, campi, alSalvataggio) {
   dlg.showModal();
 }
 
-function moduloDiario(d = {}) {
+function moduloDiario(d = {}, dopo) {
   apriModulo(d.id ? 'Modifica piatto' : 'Nuovo piatto', `
     <label>Piatto<input name="piatto" required value="${esc(d.piatto)}"></label>
     <label>Data<input name="data" type="date" required value="${esc(d.data || oggi())}"></label>
@@ -449,15 +497,18 @@ function moduloDiario(d = {}) {
     <label>Voto<select name="voto">${[5, 4, 3, 2, 1].map(n => `<option value="${n}" ${n === (d.voto || 3) ? 'selected' : ''}>${stelle(n)}</option>`).join('')}</select></label>
     <label>Note (cosa è venuto bene, cosa migliorare)<textarea name="note" rows="4">${esc(d.note)}</textarea></label>
     ${d.id ? `<button type="button" class="testuale pericolo" data-az="diario-elimina" data-id="${d.id}">Elimina piatto</button>` : ''}`,
-  async f => salva('diario', {
-    ...d,
-    id: d.id || nuovoId(),
-    piatto: f.piatto.value.trim(),
-    data: f.data.value,
-    voto: +f.voto.value,
-    note: f.note.value.trim(),
-    foto: await fotoDaForm(f, d.foto),
-  }));
+  async f => {
+    await salva('diario', {
+      ...d,
+      id: d.id || nuovoId(),
+      piatto: f.piatto.value.trim(),
+      data: f.data.value,
+      voto: +f.voto.value,
+      note: f.note.value.trim(),
+      foto: await fotoDaForm(f, d.foto),
+    });
+    await dopo?.();
+  });
 }
 
 function moduloRicetta(r = {}) {
@@ -513,7 +564,36 @@ const AZIONI = {
   'ricetta-indietro': () => { ricettaAperta = null; disegna(); },
   'ricetta-modifica': async id => moduloRicetta(await uno('ricette', id)),
   'ricetta-elimina': async id => { if (confirm('Eliminare questa ricetta?')) { await elimina('ricette', id); ricettaAperta = null; disegna(); } },
-  'ricetta-cucinata': async id => moduloDiario({ piatto: (await uno('ricette', id)).titolo }),
+  // cucinata: non è più da provare
+  'ricetta-cucinata': async id => {
+    const r = await uno('ricette', id);
+    moduloDiario({ piatto: r.titolo }, () => etichetteDi(r).includes('provare') && salva('ricette', { ...r, etichette: etichetteDi(r).filter(e => e !== 'provare').join(',') }));
+  },
+  'ricetta-provare': async id => {
+    const r = await uno('ricette', id);
+    const e = etichetteDi(r);
+    await salva('ricette', { ...r, etichette: (e.includes('provare') ? e.filter(x => x !== 'provare') : [...e, 'provare']).join(',') }).catch(err => alert(`Errore: ${err.message}`));
+    disegna();
+  },
+  persone: async d => {
+    const r = await uno('ricette', ricettaAperta);
+    persone.set(r.id, Math.min(50, Math.max(1, (persone.get(r.id) ?? r.porzioni) + +d)));
+    const y = window.scrollY;
+    await disegna();
+    window.scrollTo(0, y);
+  },
+  'spesa-aggiungi': async id => {
+    const r = await uno('ricette', id);
+    const n = persone.get(id) ?? r.porzioni;
+    const voci = ingredienti(r.ingredienti).map(x => ({ ...x, dose: r.porzioni ? scala(x.dose, n / r.porzioni) : x.dose }));
+    imp.spesa = aggiungiSpesa(imp.spesa, voci);
+    salvaImpostazioni();
+    $('#spesa-stato').textContent = `${voci.length} ingredienti aggiunti alla spesa${r.porzioni ? `, dosi per ${n}` : ''}.`;
+  },
+  'spesa-apri': () => { vista = 'spesa'; disegna(); },
+  'spesa-chiudi': () => { vista = 'ricette'; disegna(); },
+  'spesa-pulisci': () => { imp.spesa = imp.spesa.filter(x => !x.fatto); salvaImpostazioni(); disegna(); },
+  'spesa-svuota': () => { if (confirm('Svuotare la lista della spesa?')) { imp.spesa = []; salvaImpostazioni(); disegna(); } },
   ingrediente: (k, b) => {
     spunte.has(k) ? spunte.delete(k) : spunte.add(k);
     b.setAttribute('aria-pressed', spunte.has(k));
@@ -579,6 +659,11 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   const k = e.target.dataset.spunta;
   if (k) e.target.checked ? spunte.add(k) : spunte.delete(k);
+  if (e.target.dataset.spesa) {
+    imp.spesa[+e.target.dataset.spesa].fatto = e.target.checked;
+    salvaImpostazioni();
+    $('[data-az=spesa-pulisci]').disabled = !imp.spesa.some(x => x.fatto);
+  }
   // gli interruttori delle opzioni valgono subito, come su iOS
   if (e.target.name === 'attrezzi') {
     imp.attrezzi = [...document.querySelectorAll('[name=attrezzi]:checked')].map(c => c.value);
