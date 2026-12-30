@@ -5,7 +5,7 @@ import { cancellaFoto, isChiaveFoto } from './foto';
 // Diario e ricette: stessa forma (lista, salva con sovrascrittura completa, elimina).
 // Il client manda sempre il modulo intero, quindi PUT sovrascrive tutti i campi.
 
-export const ETICHETTE = ['fit', 'vegetariana'];
+export const ETICHETTE = ['fit', 'vegetariana', 'provare'];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
