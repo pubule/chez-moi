@@ -68,4 +68,6 @@ export default {
   'Gamberoni al camino': CAMINO,
   'Yakitori al camino': CAMINO,
   'Melanzane bruciate al camino': CAMINO,
+  'Salmone in crosta di senape con fagiolini': 'Il cuore resta rosato a 50 °C: usa salmone abbattuto, come per il crudo.',
+  'Fesa di tacchino a 62 °C con finocchi e arance': 'Pollame a bassa temperatura: 3 ore bastano per un pezzo spesso fino a 5 cm. Se è più spesso aggiungi un’ora, perché la sicurezza dipende da quanto tempo il cuore resta a 62 °C.',
 };
