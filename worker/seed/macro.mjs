@@ -276,4 +276,18 @@ export default {
   'Melanzane bruciate al camino': [4, 170, 4, 10, 13],
   'Pannocchie alla brace con burro alla paprika': [4, 245, 5, 21, 16],
   'Ananas grigliato al rum': [4, 230, 1, 40, 6],
+
+  'Polpette di tacchino al sugo con zucchine': [4, 370, 44, 17, 14],
+  'Salmone in crosta di senape con fagiolini': [4, 420, 34, 15, 25],
+  'Chili di tacchino e fagioli neri': [4, 425, 48, 38, 9],
+  'Merluzzo in crosta di pistacchi con purè di cavolfiore': [4, 325, 37, 15, 13],
+  'Tagliata di manzo con rucola, pomodorini e grana': [4, 320, 41, 3, 16],
+  'Curry di ceci e spinaci con yogurt': [4, 450, 22, 73, 8],
+  'Pasta integrale con tonno fresco, pomodorini e capperi': [4, 420, 34, 48, 10],
+  'Insalata di riso venere, gamberi e zucchine': [4, 460, 31, 54, 13],
+  'Bowl di pollo teriyaki, riso integrale ed edamame': [4, 510, 46, 59, 10],
+  'Vellutata di ceci con gamberi scottati': [4, 340, 25, 35, 11],
+  'Uova strapazzate con salmone affumicato su pane di segale': [4, 310, 28, 20, 13],
+  'Spiedini di pollo al limone sul Weber': [4, 310, 52, 10, 7],
+  'Fesa di tacchino a 62 °C con finocchi e arance': [4, 325, 45, 14, 10],
 };
