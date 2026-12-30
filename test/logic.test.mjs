@@ -158,3 +158,21 @@ test('ogni sfida ha i passaggi per la modalità cucina, con timer sensati', asyn
   }
 });
 
+
+test('scala: dosi per un altro numero di persone', async () => {
+  const { scala } = await import('../public/logic.js');
+  assert.deepEqual(['320 g', '1,2 l', '2', '1 cucchiaio', '½', '2–3 spicchi', '', 'q.b.', '45 ml', '1 fetta'].map(d => scala(d, 0.5)),
+    ['160 g', '0,6 l', '1', '½ cucchiaio', '½', '1–1½ spicchi', '', 'q.b.', '22,5 ml', '½ fetta']);
+  assert.deepEqual(['1 cucchiaio', '3 spicchi', '2 fette', '5 g', '½'].map(d => scala(d, 2)), ['2 cucchiai', '6 spicchi', '4 fette', '10 g', '1']);
+  assert.equal(scala('320 g', 1), '320 g');
+  assert.equal(scala('3', 1 / 3), '1');
+});
+
+test('lista della spesa: somma le dosi uguali', async () => {
+  const { aggiungiSpesa } = await import('../public/logic.js');
+  let l = aggiungiSpesa([], [{ dose: '200 g', nome: 'Burro' }, { dose: '', nome: 'Sale' }, { dose: '1 cucchiaio', nome: 'olio' }]);
+  l = aggiungiSpesa(l, [{ dose: '100 g', nome: 'burro' }, { dose: '', nome: 'sale' }, { dose: '2 cucchiai', nome: 'olio' }, { dose: '2', nome: 'uova' }, { dose: '50 ml', nome: 'burro' }]);
+  assert.deepEqual(l.map(x => `${x.dose}|${x.nome}`), ['300 g|Burro', '|Sale', '3 cucchiai|olio', '2|uova', '50 ml|burro']);
+  l[0].fatto = true;
+  assert.equal(aggiungiSpesa(l, [{ dose: '10 g', nome: 'burro' }]).length, 6); // già comprato: riga nuova
+});

@@ -2,7 +2,8 @@
    Contrasti (testo normale): testo #f5f5f5 su #121212 17:1; secondario #a8a8a8 su #1e1e1e 7:1;
    rame #d08a5a su #121212 6.7:1 e su #1e1e1e 5.9:1; #121212 su rame 6.7:1; pericolo #ff6961 su #1e1e1e 5.9:1.
    Macro, colori della cucina con luminosità diverse: proteine terracotta #d4735e 5.1:1, carbo grano #e3c27f 9.8:1,
-   grassi olio #a8b866 7.7:1 su #1e1e1e; ogni valore ha anche il nome scritto. */
+   grassi olio #a8b866 7.7:1 su #1e1e1e; ogni valore ha anche il nome scritto.
+   Avviso senza rete: testo #f5f5f5 su #2a211b 14:1. */
 :root {
   --sfondo: #121212;
   --carta: #1e1e1e;
@@ -198,7 +199,7 @@ button, .bottone {
 .indietro { padding-left: 0; font-weight: 400; }
 .pericolo { color: var(--pericolo); }
 button:disabled { opacity: .4; }
-.azioni-riga { display: flex; gap: 8px; margin-top: 8px; }
+.azioni-riga { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 
 label { display: block; margin: 12px 0; font-weight: 600; }
 input[type=checkbox] { flex: none; width: 24px; height: 24px; accent-color: var(--accento); }
@@ -332,3 +333,18 @@ dialog input:not([type=checkbox]), dialog textarea, dialog select { background: 
   #modulo { transition: transform .2s ease-out; }
   @keyframes sali { from { transform: translateY(100%); } }
 }
+
+/* ricettario: spesa accanto a "nuova ricetta"; il secondo bottone tondo è neutro */
+.bottoni { display: flex; gap: 10px; }
+.tondo.secondo { background: var(--carta); color: var(--accento); border: 1px solid var(--separatore); }
+/* dosi per N persone: due bottoni tondi da 44 pt e il numero in mezzo */
+.persone { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 14px; padding: 8px; background: var(--carta); border-radius: 26px; }
+.persone b { color: var(--accento); font-size: 1.15rem; }
+.persone .tondo { font-size: 1.5rem; font-weight: 600; }
+/* storico dal diario nella ricetta */
+.storico { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; color: var(--testo); font-weight: 400; }
+/* lista della spesa: le righe comprate si spengono */
+.spesa b { color: var(--accento); }
+.spesa label:has(:checked) span { color: var(--secondario); text-decoration: line-through; }
+/* senza rete: copia salvata sul telefono */
+.avviso-rete { margin: 8px 0; padding: 10px 14px; border-radius: 14px; background: var(--accento-tenue); color: var(--testo); font-size: .9rem; }

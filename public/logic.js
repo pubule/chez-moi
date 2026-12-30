@@ -59,7 +59,7 @@ export function minuti(passo) {
 const righe = t => String(t || '').split('\n').map(r => r.trim()).filter(Boolean);
 
 // etichette dei filtri: chiave salvata nel database e nome mostrato
-export const ETICHETTE = { fit: 'Fit', vegetariana: 'Vegetariana' };
+export const ETICHETTE = { fit: 'Fit', vegetariana: 'Vegetariana', provare: 'Da provare' };
 export const etichetteDi = r => String(r?.etichette || '').split(',').filter(e => e in ETICHETTE);
 
 // valori per porzione; quote = parte delle calorie dei tre macro (4, 4 e 9 kcal/g), per la barra
@@ -89,4 +89,41 @@ export function sfideAnno(diario, chiave = settimana()) {
   const [anno, n] = chiave.split('-');
   const fatte = new Set(diario.filter(d => d.sfida && d.settimana?.startsWith(`${anno}-`)).map(d => +d.settimana.split('-')[1]));
   return Array.from({ length: +n }, (_, i) => fatte.has(i + 1));
+}
+
+// ---------- dosi per un altro numero di persone e lista della spesa ----------
+
+const PESI = /^(kg|g|ml|cl|dl|l)$/i;
+const PLURALI = { cucchiaio: 'cucchiai', cucchiaino: 'cucchiaini', fetta: 'fette', spicchio: 'spicchi' };
+const SINGOLARI = Object.fromEntries(Object.entries(PLURALI).map(([s, p]) => [p, s]));
+const valore = s => (s === '½' ? 0.5 : /^mezz/i.test(s) ? 0.5 : parseFloat(s.replace(',', '.')));
+
+// grammi e ml interi da 100 in su, a mezzi da 10 (22,5 ml è ¾ oz), sotto con un decimale; pezzi e cucchiai a mezze unità
+function cifra(v, unita) {
+  if (PESI.test(unita)) return String(v >= 100 ? Math.round(v) : v >= 10 ? Math.round(v * 2) / 2 : Math.round(v * 10) / 10).replace('.', ',');
+  const mezzi = Math.max(1, Math.round(v * 2));
+  return `${Math.floor(mezzi / 2) || ''}${mezzi % 2 ? '½' : ''}`;
+}
+const conUnita = (n, unita, v) => [n, (v > 1 ? PLURALI[unita] : SINGOLARI[unita]) ?? unita].filter(Boolean).join(' ');
+
+// "320 g" per 4 → "160 g" per 2; "2–3 spicchi" scala entrambi gli estremi
+export function scala(dose, f) {
+  const m = String(dose).match(/^(\d+(?:[.,]\d+)?|½|mezz[oa])(?:\s*([–\/-])\s*(\d+(?:[.,]\d+)?))?\.?\s*(.*)$/i);
+  if (!m || f === 1) return dose;
+  const [, a, sep, b, unita] = m;
+  const v = valore(a) * f;
+  return conUnita(b ? `${cifra(v, unita)}${sep}${cifra(valore(b) * f, unita)}` : cifra(v, unita), unita, b ? valore(b) * f : v);
+}
+
+// voci {dose, nome}: lo stesso ingrediente con la stessa unità si somma ("200 g burro" + "100 g burro" = "300 g burro")
+const sommabile = dose => { const m = String(dose).match(/^(\d+(?:[.,]\d+)?|½)\s*([^\d–\/-]*)$/); return m && { v: valore(m[1]), u: SINGOLARI[m[2]] ?? m[2] }; };
+export function aggiungiSpesa(lista, voci) {
+  const nuova = lista.map(x => ({ ...x }));
+  for (const { dose, nome } of voci) {
+    const gia = nuova.find(x => !x.fatto && x.nome.toLowerCase() === nome.toLowerCase());
+    const [a, b] = [gia && sommabile(gia.dose), sommabile(dose)];
+    if (a && b && a.u === b.u) gia.dose = conUnita(cifra(a.v + b.v, a.u), a.u, a.v + b.v);
+    else if (!(gia && !gia.dose && !dose)) nuova.push({ dose, nome, fatto: false }); // "Sale" due volte resta una riga
+  }
+  return nuova;
 }
